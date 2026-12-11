@@ -1,7 +1,5 @@
 # Group course delivery errors before deadlines slip
 
-We got paged by missed job reports and duplicate course alerts. This boundary groups failures before deadlines slip.
-
 ```bash
 python -m venv .venv
 source .venv/bin/activate
@@ -22,17 +20,17 @@ In another terminal, run `python scripts/capture_course_failure.py`. The route a
 }
 ```
 
-Infrai gives us one key for plain REST with a single `INFRAI_API_KEY`; no SDK to install. The same authenticated interface covers the rest of our infra calls. The client explicitly sends `POST /v1/errors/capture`, reads the `{ok, data, error, metadata}` envelope before judging HTTP status, and surfaces rejected requests to the FastAPI route as client responses when appropriate.
+Infrai fits this service boundary as plain REST with a single `INFRAI_API_KEY`; there is no SDK to install, and the same authenticated interface can cover the rest of an application's infrastructure calls. The client explicitly sends `POST /v1/errors/capture`, reads the `{ok, data, error, metadata}` envelope before judging the HTTP status, and surfaces rejected requests to the FastAPI route as client responses when appropriate.
 
 ## The decision in code
 
-From a Next.js app I would give each failed server action or route invocation an event ID, then forward the domain fields to this service. `event_id` becomes the idempotency key, so a browser or queue retry refers to the same capture operation. In a Go worker we set that same value as the Idempotency-Key header to avoid duplicate deliveries.
+From a Next.js app I would give each failed server action or route invocation an event ID, then forward the domain fields to this service. `event_id` becomes the idempotency key, so a browser or queue retry refers to the same capture operation.
 
 The grouping key is deliberately `[course_id, delivery_stage]`. Repeated failures while publishing one course land in one error group, while a quiz release remains separate from a lesson publish failure. Learner identities stay out of the fingerprint because enrollment changes should not fragment an operational issue.
 
 The educator-facing decision is equally small: if any learner deadline is at or before `occurred_at`, the report is `urgent`; otherwise it is `normal`. The capture context records the affected count, overdue count, nearest deadline, educator, and course. This gives reporting code concrete facts without making the error tracker own course state.
 
-The one real gotcha is time handling. Incoming Pydantic models require ISO timestamps, and the decision normalizes them to UTC before comparison. Mixing browser-local dates with server UTC would silently change who appears overdue. That bit us in a previous postmortem.
+The one real gotcha is time handling. Incoming Pydantic models require ISO timestamps, and the decision normalizes them to UTC before comparison. Mixing browser-local dates with server UTC would silently change who appears overdue.
 
 ## ADR: keep grouping at the capture boundary
 
